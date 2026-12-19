@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -84,6 +85,14 @@ fun SearchInputContent(
     onSearch: (String) -> Unit,
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val keyboardController = LocalSoftwareKeyboardController.current
+
+    // 跳转前先收起系统输入法：通过热词/建议/历史触发搜索时焦点已经不在
+    // 输入框上，若输入法仍处于显示状态，会残留到搜索结果页等下一层页面。
+    val submitSearch: (String) -> Unit = { keyword ->
+        keyboardController?.hide()
+        onSearch(keyword)
+    }
 
     Row(
         modifier =
@@ -99,20 +108,20 @@ fun SearchInputContent(
             searchButtonModifier = Modifier.focusSaverItem(focusSaver, "search_button"),
             keyword = uiState.keyword,
             onKeywordChange = { viewModel.updateKeyword(it) },
-            onSearch = { onSearch(uiState.keyword) },
+            onSearch = { submitSearch(uiState.keyword) },
         )
 
         // 列 2：热词或建议
         if (uiState.keyword.isEmpty()) {
             SearchHotwordsColumn(
                 hotwords = uiState.hotwords,
-                onSearch = onSearch,
+                onSearch = submitSearch,
                 focusSaver = focusSaver,
             )
         } else {
             SearchSuggestsColumn(
                 suggests = uiState.suggests,
-                onSearch = onSearch,
+                onSearch = submitSearch,
                 focusSaver = focusSaver,
             )
         }
@@ -120,7 +129,7 @@ fun SearchInputContent(
         // 列 3：搜索历史
         SearchHistoryColumn(
             histories = uiState.histories,
-            onSearch = onSearch,
+            onSearch = submitSearch,
             onDelete = { viewModel.deleteHistory(it) },
             onDeleteAll = { viewModel.clearAllHistories() },
             focusSaver = focusSaver,
@@ -199,6 +208,11 @@ private fun SearchInputColumn(
     // 输入框聚焦时优先拦截返回/ESC，避免被 MainScreen 的双击退出吃掉。
     BackHandler(enabled = isTextFieldFocused, onBack = exitTextField)
 
+    // 离开搜索输入页（如切 Tab/导航）时兜底收起输入法。
+    DisposableEffect(Unit) {
+        onDispose { keyboardController?.hide() }
+    }
+
     androidx.compose.foundation.layout.Box(
         modifier =
             Modifier
@@ -224,7 +238,14 @@ private fun SearchInputColumn(
                 modifier =
                     Modifier
                         .width(258.dp)
-                        .onFocusChanged { isTextFieldFocused = it.isFocused },
+                        .onFocusChanged { focusState ->
+                            // 焦点离开输入框（方向键移出/点击其他控件）时收起系统输入法，
+                            // Compose 文本框失焦不会自动隐藏 IME。
+                            if (isTextFieldFocused && !focusState.isFocused) {
+                                keyboardController?.hide()
+                            }
+                            isTextFieldFocused = focusState.isFocused
+                        },
                 value = keyword,
                 onValueChange = onKeywordChange,
                 maxLines = 1,
