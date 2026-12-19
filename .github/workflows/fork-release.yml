@@ -3,8 +3,9 @@ name: Fork Release APK
 on:
   workflow_dispatch:
   push:
+    # 任意分支 push 都可用（fork 专用，方便分支测试）；合并到 main 后也可手动触发
     branches:
-      - main
+      - '**'
 
 permissions:
   contents: read
